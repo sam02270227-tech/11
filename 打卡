@@ -1,0 +1,1069 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>每日打卡紀錄</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Noto Sans TC -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* 等寬數字，時間對齊更整齊 */
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+        /* 參考截圖風格：圓角淺藍灰時間膠囊按鈕配藍色文字 */
+        .time-pill {
+            background-color: #eff4f9;
+            border: 1px solid #cbd5e1;
+            color: #0284c7;
+            border-radius: 0.75rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            transition: all 0.15s ease;
+        }
+        .time-pill:focus {
+            outline: none;
+            background-color: #ffffff;
+            border-color: #0284c7;
+            box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+        }
+        /* Toast 動畫 */
+        @keyframes slideInUp {
+            from { transform: translateY(100%); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        @keyframes fadeOut {
+            from { opacity: 1; }
+            to { opacity: 0; }
+        }
+        .toast-enter {
+            animation: slideInUp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        .toast-exit {
+            animation: fadeOut 0.25s ease forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900 pb-16">
+
+    <!-- 頂部導覽與模式切換 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-lg mx-auto px-4 pt-3 pb-2.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-8 h-8 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+                        </svg>
+                    </div>
+                    <h1 class="text-lg font-bold text-slate-900 tracking-tight truncate">每日打卡紀錄</h1>
+                </div>
+                <!-- 連線狀態標籤 -->
+                <div id="syncStatus" class="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 shrink-0">
+                    <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                    <span>連線中...</span>
+                </div>
+            </div>
+
+            <!-- 分頁切換：紀錄檢視（唯讀） / 打卡登記／編輯 -->
+            <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                <button id="tabViewBtn" type="button" class="py-2 px-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
+                    </svg>
+                    紀錄檢視（唯讀）
+                </button>
+                <button id="tabEditBtn" type="button" class="py-2 px-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+                    </svg>
+                    打卡登記／編輯
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-lg mx-auto px-4 pt-5 space-y-5">
+
+        <!-- ===================================================== -->
+        <!-- 分頁 A：打卡登記／編輯（?mode=view 時隱藏）              -->
+        <!-- ===================================================== -->
+        <div id="editPanel" class="space-y-5">
+
+            <!-- 白底打卡卡片（簡約截圖風格） -->
+            <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                <!-- 日期選擇列 -->
+                <div class="px-5 py-3.5 flex items-center justify-between gap-3 border-b border-slate-100">
+                    <label for="recordDate" class="text-sm font-semibold text-slate-700">日期</label>
+                    <input type="date" id="recordDate" class="time-pill px-3.5 py-2 text-sm text-center cursor-pointer">
+                </div>
+
+                <!-- 六個打卡時段列表 -->
+                <div class="divide-y divide-slate-100 px-5">
+                    <!-- 1. 第一次上班 -->
+                    <div class="py-3.5">
+                        <div class="flex items-center justify-between gap-3">
+                            <div>
+                                <div class="text-sm font-semibold text-slate-800">第一次上班</div>
+                                <div class="text-[11px] text-slate-400 mt-0.5">07:55–08:00 皆以 08:00 起算工時</div>
+                            </div>
+                            <select id="t1" class="time-pill w-28 px-3 py-2 text-base text-center cursor-pointer">
+                                <option value="07:55">07:55</option>
+                                <option value="07:56">07:56</option>
+                                <option value="07:57">07:57</option>
+                                <option value="07:58">07:58</option>
+                                <option value="07:59">07:59</option>
+                                <option value="08:00" selected>08:00</option>
+                            </select>
+                        </div>
+                        <p id="err-t1" class="hidden text-xs text-rose-600 font-medium mt-1.5"></p>
+                    </div>
+
+                    <!-- 2. 第一次休息 -->
+                    <div class="py-3.5">
+                        <div class="flex items-center justify-between gap-3">
+                            <div>
+                                <div class="text-sm font-semibold text-slate-800">第一次休息</div>
+                                <div class="text-[11px] text-slate-400 mt-0.5">上午任選時間開始</div>
+                            </div>
+                            <input type="time" id="t2" value="10:00" class="time-pill w-28 px-2.5 py-2 text-base text-center">
+                        </div>
+                        <p id="err-t2" class="hidden text-xs text-rose-600 font-medium mt-1.5"></p>
+                    </div>
+
+                    <!-- 3. 第二次上班 -->
+                    <div class="py-3.5">
+                        <div class="flex items-center justify-between gap-3">
+                            <div>
+                                <div class="text-sm font-semibold text-slate-800">第二次上班</div>
+                                <div class="text-[11px] text-slate-400 mt-0.5">第一次休息結束</div>
+                            </div>
+                            <input type="time" id="t3" value="10:15" class="time-pill w-28 px-2.5 py-2 text-base text-center">
+                        </div>
+                        <p id="err-t3" class="hidden text-xs text-rose-600 font-medium mt-1.5"></p>
+                    </div>
+
+                    <!-- 4. 第二次休息（吃飯） -->
+                    <div class="py-3.5">
+                        <div class="flex items-center justify-between gap-3">
+                            <div>
+                                <div class="text-sm font-semibold text-slate-800">第二次休息（吃飯）</div>
+                                <div class="text-[11px] text-slate-400 mt-0.5">中午用餐休息開始</div>
+                            </div>
+                            <input type="time" id="t4" value="12:00" class="time-pill w-28 px-2.5 py-2 text-base text-center">
+                        </div>
+                        <p id="err-t4" class="hidden text-xs text-rose-600 font-medium mt-1.5"></p>
+                    </div>
+
+                    <!-- 5. 第三次上班 -->
+                    <div class="py-3.5">
+                        <div class="flex items-center justify-between gap-3">
+                            <div>
+                                <div class="text-sm font-semibold text-slate-800">第三次上班</div>
+                                <div class="text-[11px] text-slate-400 mt-0.5">午休結束開始下午工作</div>
+                            </div>
+                            <input type="time" id="t5" value="12:45" class="time-pill w-28 px-2.5 py-2 text-base text-center">
+                        </div>
+                        <div class="mt-2 flex items-center justify-end">
+                            <button id="autoBalanceBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 hover:bg-amber-100 transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
+                                </svg>
+                                自動補足 1 小時休息
+                            </button>
+                        </div>
+                        <p id="err-t5" class="hidden text-xs text-rose-600 font-medium mt-1.5"></p>
+                    </div>
+
+                    <!-- 6. 第三次下班（固定 17:00） -->
+                    <div class="py-3.5">
+                        <div class="flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-2">
+                                <span class="text-sm font-semibold text-slate-800">第三次下班</span>
+                                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">固定</span>
+                            </div>
+                            <div class="w-28 px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-500 font-bold text-base text-center flex items-center justify-center gap-1 select-none tabular-nums">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                                </svg>
+                                17:00
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 每日統計區（簡潔白底粗體大字） -->
+                <div class="p-5 bg-slate-50/60 border-t border-slate-100 space-y-4">
+                    <h2 class="text-base font-bold text-slate-900">每日統計</h2>
+
+                    <div class="space-y-1.5 text-sm text-slate-700 tabular-nums">
+                        <div class="flex justify-between">
+                            <span class="text-slate-500">上班至下班（基準）</span>
+                            <span class="font-medium">9 小時 0 分</span>
+                        </div>
+                        <div class="flex justify-between text-xs text-slate-400">
+                            <span>實際打卡跨度</span>
+                            <span id="actualSpanText">9 小時 0 分</span>
+                        </div>
+                        <div class="flex justify-between pt-1">
+                            <span class="text-slate-500">第一次休息</span>
+                            <span id="break1Text" class="font-medium">0 小時 15 分</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-500">第二次休息（吃飯）</span>
+                            <span id="break2Text" class="font-medium">0 小時 45 分</span>
+                        </div>
+                        <div class="flex justify-between items-center pt-1 border-t border-slate-200/70">
+                            <span class="font-semibold text-slate-700">總休息</span>
+                            <span id="totalBreakBadge" class="font-bold text-emerald-700">✓ 1 小時 0 分</span>
+                        </div>
+                    </div>
+
+                    <!-- 大字粗體顯示總上班時間 -->
+                    <div class="pt-1">
+                        <div id="totalWorkDisplay" class="text-3xl font-bold text-slate-900 tracking-tight tabular-nums">
+                            8 小時 0 分
+                        </div>
+                        <div class="mt-1.5 flex items-center gap-2">
+                            <span id="workStatusBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                符合 8 小時
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- 簡潔水平時間軸色條 (08:00 - 17:00) -->
+                    <div class="pt-1">
+                        <div id="timelineBar" class="w-full h-3.5 bg-slate-200 rounded-full overflow-hidden flex">
+                            <!-- 動態生成 5 個區段 -->
+                        </div>
+                        <div class="flex justify-between text-[10px] text-slate-400 mt-1 tabular-nums">
+                            <span>08:00</span>
+                            <span>10:00</span>
+                            <span>12:00</span>
+                            <span>14:00</span>
+                            <span>17:00</span>
+                        </div>
+                    </div>
+
+                    <!-- 儲存與刪除按鈕列 -->
+                    <div class="pt-2 space-y-2">
+                        <p id="validationHint" class="text-xs font-medium text-emerald-600 text-center"></p>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <button id="saveRecordBtn" type="button" class="py-2.5 px-3 rounded-xl text-sm font-bold text-white bg-sky-700 hover:bg-sky-800 active:scale-[0.98] transition shadow-sm disabled:opacity-45 disabled:cursor-not-allowed">
+                                儲存當日紀錄
+                            </button>
+                            <button id="deleteSelectedDateBtn" type="button" class="py-2.5 px-3 rounded-xl text-sm font-bold text-sky-900 bg-sky-100 hover:bg-sky-200 active:scale-[0.98] transition">
+                                刪除所選日期
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- ===================================================== -->
+        <!-- 分頁 B：紀錄檢視（唯讀共享視圖）                         -->
+        <!-- ===================================================== -->
+        <section id="viewSection" class="space-y-4">
+            <!-- 篩選與分享工具列 -->
+            <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-base font-bold text-slate-900">歷史打卡紀錄</h2>
+                        <span id="recordCountBadge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">0 筆</span>
+                    </div>
+                    <!-- 月份篩選下拉選單 -->
+                    <select id="monthFilter" class="time-pill px-2.5 py-1.5 text-xs cursor-pointer">
+                        <option value="ALL">全部月份</option>
+                    </select>
+                </div>
+
+                <!-- 分享與匯出按鈕 -->
+                <div class="grid grid-cols-3 gap-2">
+                    <button id="copyTextBtn" type="button" class="py-2 px-2 rounded-xl text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition flex items-center justify-center gap-1">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                        </svg>
+                        <span class="truncate">複製文字</span>
+                    </button>
+                    <button id="copyLinkBtn" type="button" class="py-2 px-2 rounded-xl text-[11px] font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200/60 transition flex items-center justify-center gap-1">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                        </svg>
+                        <span class="truncate">分享連結</span>
+                    </button>
+                    <button id="exportCsvBtn" type="button" class="py-2 px-2 rounded-xl text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/60 transition flex items-center justify-center gap-1">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+                        </svg>
+                        <span class="truncate">匯出 CSV</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 空狀態 -->
+            <div id="emptyHistory" class="bg-white rounded-2xl border border-slate-200/80 p-10 text-center">
+                <div class="w-11 h-11 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+                    </svg>
+                </div>
+                <p class="text-sm font-semibold text-slate-600">尚無符合條件的打卡紀錄</p>
+                <p class="text-xs text-slate-400 mt-1">切換至「打卡登記／編輯」新增第一筆紀錄</p>
+            </div>
+
+            <!-- 紀錄卡片列表 -->
+            <div id="historyList" class="space-y-3"></div>
+        </section>
+    </main>
+
+    <!-- Toast 通知容器 -->
+    <div id="toastContainer" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 w-[90%] max-w-sm pointer-events-none"></div>
+
+    <!-- 自訂刪除確認 Modal -->
+    <div id="deleteModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl max-w-xs w-full p-5 shadow-xl border border-slate-200">
+            <h3 class="text-base font-bold text-slate-900">確定要刪除嗎？</h3>
+            <p id="deleteModalDesc" class="text-sm text-slate-500 mt-1.5">刪除後將無法復原。</p>
+            <div class="mt-5 flex items-center justify-end gap-2">
+                <button id="cancelDeleteBtn" type="button" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 transition">取消</button>
+                <button id="confirmDeleteBtn" type="button" class="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 transition">確認刪除</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase 與應用程式邏輯 -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ==========================================
+        // 1. 常數與狀態管理
+        // ==========================================
+        const DEFAULT_TIMES = {
+            t1: "08:00",
+            t2: "10:00",
+            t3: "10:15",
+            t4: "12:00",
+            t5: "12:45",
+            t6: "17:00"
+        };
+        const WORK_START_MIN = 8 * 60;      // 08:00 = 480 分鐘
+        const WORK_END_MIN = 17 * 60;       // 17:00 = 1020 分鐘
+        const TOTAL_SPAN_MIN = 540;         // 9 小時
+        const TARGET_BREAK_MIN = 60;        // 1 小時
+        const TARGET_WORK_MIN = 480;        // 8 小時
+
+        const LOCAL_STORAGE_KEY = 'shared_attendance_records_backup_v1';
+        let currentMode = 'view'; // 'view' | 'edit'
+        let lastValidTimes = { ...DEFAULT_TIMES };
+        let historyRecords = [];
+        let pendingDeleteDate = null;
+
+        // Firebase
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let usingCloud = false;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+        // ==========================================
+        // 2. DOM 元素
+        // ==========================================
+        const els = {
+            syncStatus: document.getElementById('syncStatus'),
+            tabViewBtn: document.getElementById('tabViewBtn'),
+            tabEditBtn: document.getElementById('tabEditBtn'),
+            editPanel: document.getElementById('editPanel'),
+            viewSection: document.getElementById('viewSection'),
+            recordDate: document.getElementById('recordDate'),
+            t1: document.getElementById('t1'),
+            t2: document.getElementById('t2'),
+            t3: document.getElementById('t3'),
+            t4: document.getElementById('t4'),
+            t5: document.getElementById('t5'),
+            autoBalanceBtn: document.getElementById('autoBalanceBtn'),
+            actualSpanText: document.getElementById('actualSpanText'),
+            break1Text: document.getElementById('break1Text'),
+            break2Text: document.getElementById('break2Text'),
+            totalBreakBadge: document.getElementById('totalBreakBadge'),
+            totalWorkDisplay: document.getElementById('totalWorkDisplay'),
+            workStatusBadge: document.getElementById('workStatusBadge'),
+            timelineBar: document.getElementById('timelineBar'),
+            validationHint: document.getElementById('validationHint'),
+            saveRecordBtn: document.getElementById('saveRecordBtn'),
+            deleteSelectedDateBtn: document.getElementById('deleteSelectedDateBtn'),
+            monthFilter: document.getElementById('monthFilter'),
+            recordCountBadge: document.getElementById('recordCountBadge'),
+            copyTextBtn: document.getElementById('copyTextBtn'),
+            copyLinkBtn: document.getElementById('copyLinkBtn'),
+            exportCsvBtn: document.getElementById('exportCsvBtn'),
+            emptyHistory: document.getElementById('emptyHistory'),
+            historyList: document.getElementById('historyList'),
+            toastContainer: document.getElementById('toastContainer'),
+            deleteModal: document.getElementById('deleteModal'),
+            deleteModalDesc: document.getElementById('deleteModalDesc'),
+            cancelDeleteBtn: document.getElementById('cancelDeleteBtn'),
+            confirmDeleteBtn: document.getElementById('confirmDeleteBtn')
+        };
+
+        // ==========================================
+        // 3. 工具函式
+        // ==========================================
+        function timeToMinutes(str) {
+            if (!str || !str.includes(':')) return NaN;
+            const [h, m] = str.split(':').map(Number);
+            return h * 60 + m;
+        }
+
+        function minutesToTime(total) {
+            const h = Math.floor(total / 60);
+            const m = total % 60;
+            return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+        }
+
+        function formatDuration(mins) {
+            const h = Math.floor(Math.abs(mins) / 60);
+            const m = Math.abs(mins) % 60;
+            return `${h} 小時 ${m} 分`;
+        }
+
+        function getTodayStr() {
+            const now = new Date();
+            const y = now.getFullYear();
+            const m = String(now.getMonth() + 1).padStart(2, '0');
+            const d = String(now.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function showToast(msg, type = 'info') {
+            const colors = {
+                info: 'bg-slate-800 text-white',
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                warning: 'bg-amber-600 text-white'
+            };
+            const el = document.createElement('div');
+            el.className = `toast-enter pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold ${colors[type] || colors.info}`;
+            el.textContent = msg;
+            els.toastContainer.appendChild(el);
+            setTimeout(() => {
+                el.classList.remove('toast-enter');
+                el.classList.add('toast-exit');
+                setTimeout(() => el.remove(), 260);
+            }, 3000);
+        }
+
+        function updateSyncStatus(state, text) {
+            const dots = {
+                cloud: 'bg-emerald-500',
+                loading: 'bg-amber-400 animate-pulse',
+                local: 'bg-slate-400',
+                error: 'bg-rose-500'
+            };
+            els.syncStatus.innerHTML = `<span class="w-2 h-2 rounded-full ${dots[state] || dots.local}"></span><span>${text}</span>`;
+        }
+
+        function copyTextFallback(text) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                const ok = document.execCommand('copy');
+                document.body.removeChild(textarea);
+                return ok;
+            } catch (e) {
+                document.body.removeChild(textarea);
+                return false;
+            }
+        }
+
+        // ==========================================
+        // 4. 模式切換（支援 ?mode=view）
+        // ==========================================
+        function setMode(mode) {
+            currentMode = mode;
+            if (mode === 'view') {
+                els.editPanel.classList.add('hidden');
+                els.tabViewBtn.className = 'py-2 px-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5 bg-white text-sky-700 shadow-sm';
+                els.tabEditBtn.className = 'py-2 px-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5 text-slate-500 hover:text-slate-700';
+            } else {
+                els.editPanel.classList.remove('hidden');
+                els.tabEditBtn.className = 'py-2 px-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5 bg-white text-sky-700 shadow-sm';
+                els.tabViewBtn.className = 'py-2 px-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5 text-slate-500 hover:text-slate-700';
+            }
+            renderHistory();
+        }
+
+        els.tabViewBtn.addEventListener('click', () => setMode('view'));
+        els.tabEditBtn.addEventListener('click', () => setMode('edit'));
+
+        // ==========================================
+        // 5. 時間順序鎖定與欄位錯誤提示
+        // ==========================================
+        function clearFieldErrors() {
+            ['t1', 't2', 't3', 't4', 't5'].forEach(k => {
+                const el = document.getElementById(`err-${k}`);
+                if (el) {
+                    el.textContent = '';
+                    el.classList.add('hidden');
+                }
+            });
+        }
+
+        function showFieldError(key, msg) {
+            const el = document.getElementById(`err-${key}`);
+            if (el) {
+                el.textContent = msg;
+                el.classList.remove('hidden');
+            }
+        }
+
+        function updateInputBounds() {
+            const m2 = timeToMinutes(els.t2.value);
+            const m3 = timeToMinutes(els.t3.value);
+            const m4 = timeToMinutes(els.t4.value);
+            const m5 = timeToMinutes(els.t5.value);
+
+            els.t2.min = minutesToTime(WORK_START_MIN);
+            els.t2.max = minutesToTime(m3);
+            els.t3.min = minutesToTime(m2);
+            els.t3.max = minutesToTime(m4);
+            els.t4.min = minutesToTime(m3);
+            els.t4.max = minutesToTime(m5);
+            els.t5.min = minutesToTime(m4);
+            els.t5.max = minutesToTime(WORK_END_MIN);
+        }
+
+        function handleTimeChange(fieldKey) {
+            clearFieldErrors();
+            const val = els[fieldKey].value;
+            if (!val) {
+                els[fieldKey].value = lastValidTimes[fieldKey];
+                return;
+            }
+
+            const m1 = timeToMinutes(els.t1.value);
+            const m2 = timeToMinutes(els.t2.value);
+            const m3 = timeToMinutes(els.t3.value);
+            const m4 = timeToMinutes(els.t4.value);
+            const m5 = timeToMinutes(els.t5.value);
+
+            let err = null;
+            if (m1 < 475 || m1 > 480) {
+                err = '第一次上班限定 07:55–08:00，已自動恢復。';
+            } else if (m2 < WORK_START_MIN) {
+                err = '第一次休息不能早於 08:00，已自動修正。';
+                els.t2.value = minutesToTime(WORK_START_MIN);
+            } else if (m2 > m3) {
+                err = '必須符合順序：第一次休息 ≤ 第二次上班，已自動修正。';
+                els[fieldKey].value = fieldKey === 't2' ? els.t3.value : els.t2.value;
+            } else if (m3 > m4) {
+                err = '必須符合順序：第二次上班 ≤ 第二次休息，已自動修正。';
+                els[fieldKey].value = fieldKey === 't3' ? els.t4.value : els.t3.value;
+            } else if (m4 > m5) {
+                err = '必須符合順序：第二次休息 ≤ 第三次上班，已自動修正。';
+                els[fieldKey].value = fieldKey === 't4' ? els.t5.value : els.t4.value;
+            } else if (m5 > WORK_END_MIN) {
+                err = '第三次上班不能晚於固定下班時間 17:00，已自動修正。';
+                els.t5.value = minutesToTime(WORK_END_MIN);
+            }
+
+            if (err) {
+                showFieldError(fieldKey, err);
+                showToast(err, 'warning');
+            }
+
+            lastValidTimes = {
+                t1: els.t1.value,
+                t2: els.t2.value,
+                t3: els.t3.value,
+                t4: els.t4.value,
+                t5: els.t5.value,
+                t6: '17:00'
+            };
+            updateInputBounds();
+            recalculateAndRender();
+        }
+
+        // ==========================================
+        // 6. 即時工時與休息時間計算
+        // ==========================================
+        function getCalculation() {
+            const m1 = timeToMinutes(els.t1.value);
+            const m2 = timeToMinutes(els.t2.value);
+            const m3 = timeToMinutes(els.t3.value);
+            const m4 = timeToMinutes(els.t4.value);
+            const m5 = timeToMinutes(els.t5.value);
+            const m6 = WORK_END_MIN;
+
+            const actualSpan = m6 - m1;
+            const break1 = m3 - m2;
+            const break2 = m5 - m4;
+            const totalBreak = break1 + break2;
+            const totalWork = TOTAL_SPAN_MIN - totalBreak;
+
+            const isT1Valid = m1 >= 475 && m1 <= 480;
+            const isOrderValid = m2 >= WORK_START_MIN && m2 <= m3 && m3 <= m4 && m4 <= m5 && m5 <= m6;
+            const isBreakExact = totalBreak === TARGET_BREAK_MIN;
+            const isWorkExact = totalWork === TARGET_WORK_MIN;
+
+            return {
+                m1, m2, m3, m4, m5, m6,
+                actualSpan, break1, break2, totalBreak, totalWork,
+                isAllValid: isT1Valid && isOrderValid && isBreakExact && isWorkExact,
+                isBreakExact, isWorkExact
+            };
+        }
+
+        function recalculateAndRender() {
+            const c = getCalculation();
+            els.actualSpanText.textContent = formatDuration(c.actualSpan);
+            els.break1Text.textContent = formatDuration(c.break1);
+            els.break2Text.textContent = formatDuration(c.break2);
+
+            if (c.isBreakExact) {
+                els.totalBreakBadge.className = 'font-bold text-emerald-700';
+                els.totalBreakBadge.textContent = `✓ ${formatDuration(c.totalBreak)}`;
+            } else {
+                const diff = c.totalBreak - TARGET_BREAK_MIN;
+                els.totalBreakBadge.className = 'font-bold text-rose-600';
+                els.totalBreakBadge.textContent = diff > 0
+                    ? `${formatDuration(c.totalBreak)}（多 ${diff} 分）`
+                    : `${formatDuration(c.totalBreak)}（少 ${Math.abs(diff)} 分）`;
+            }
+
+            els.totalWorkDisplay.textContent = formatDuration(c.totalWork);
+            if (c.isWorkExact) {
+                els.workStatusBadge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+                els.workStatusBadge.textContent = '符合 8 小時';
+            } else {
+                els.workStatusBadge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200';
+                els.workStatusBadge.textContent = '不符合標準';
+            }
+
+            // 儲存按鈕狀態
+            els.saveRecordBtn.disabled = !c.isAllValid;
+            if (c.isAllValid) {
+                els.validationHint.className = 'text-xs font-medium text-emerald-600 text-center';
+                els.validationHint.textContent = '✓ 已符合上班 8 小時、休息 1 小時規定';
+            } else {
+                const diff = c.totalBreak - TARGET_BREAK_MIN;
+                els.validationHint.className = 'text-xs font-medium text-rose-600 text-center';
+                els.validationHint.textContent = diff > 0
+                    ? `無法儲存：總休息多出 ${diff} 分鐘（須剛好 60 分）`
+                    : `無法儲存：總休息還差 ${Math.abs(diff)} 分鐘（須剛好 60 分）`;
+            }
+
+            // 水平時間軸 (08:00 - 17:00)
+            const segments = [
+                { mins: c.m2 - WORK_START_MIN, color: 'bg-sky-500', label: `上班 08:00–${els.t2.value}` },
+                { mins: c.break1, color: 'bg-amber-400', label: `休息 ${els.t2.value}–${els.t3.value}` },
+                { mins: c.m4 - c.m3, color: 'bg-sky-500', label: `上班 ${els.t3.value}–${els.t4.value}` },
+                { mins: c.break2, color: 'bg-amber-400', label: `吃飯 ${els.t4.value}–${els.t5.value}` },
+                { mins: WORK_END_MIN - c.m5, color: 'bg-sky-500', label: `上班 ${els.t5.value}–17:00` }
+            ];
+            els.timelineBar.innerHTML = segments.map(s => {
+                const pct = Math.max(0, (s.mins / TOTAL_SPAN_MIN) * 100);
+                return `<div style="width:${pct}%" title="${s.label} (${s.mins}分)" class="${s.color} h-full border-r border-white/30 last:border-r-0 transition-all duration-300"></div>`;
+            }).join('');
+        }
+
+        // 自動補足 1 小時休息
+        els.autoBalanceBtn.addEventListener('click', () => {
+            clearFieldErrors();
+            const m2 = timeToMinutes(els.t2.value);
+            const m3 = timeToMinutes(els.t3.value);
+            const m4 = timeToMinutes(els.t4.value);
+            const break1 = m3 - m2;
+            const needBreak2 = TARGET_BREAK_MIN - break1;
+
+            if (needBreak2 < 0) {
+                showToast(`第一次休息已達 ${break1} 分鐘，請先縮短第一次休息！`, 'warning');
+                return;
+            }
+            const newM5 = m4 + needBreak2;
+            if (newM5 > WORK_END_MIN) {
+                showToast('自動計算後的第三次上班已超過 17:00，請提前第二次休息！', 'error');
+                return;
+            }
+            els.t5.value = minutesToTime(newM5);
+            handleTimeChange('t5');
+            showToast(`已調整第三次上班為 ${els.t5.value}，剛好休息 1 小時！`, 'success');
+        });
+
+        ['t1', 't2', 't3', 't4', 't5'].forEach(key => {
+            els[key].addEventListener('change', () => handleTimeChange(key));
+        });
+
+        // ==========================================
+        // 7. 共用雲端儲存（Firebase + localStorage 備援）
+        // ==========================================
+        function loadLocalBackup() {
+            try {
+                const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+                return raw ? JSON.parse(raw) : [];
+            } catch {
+                return [];
+            }
+        }
+
+        function saveLocalBackup(list) {
+            try {
+                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(list));
+            } catch (e) {
+                console.warn('localStorage 備援寫入失敗', e);
+            }
+        }
+
+        async function initFirebase() {
+            try {
+                const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+                if (!firebaseConfig) {
+                    usingCloud = false;
+                    historyRecords = loadLocalBackup();
+                    updateSyncStatus('local', '本機模式');
+                    renderHistory();
+                    return;
+                }
+
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                    currentUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
+
+                usingCloud = true;
+                updateSyncStatus('cloud', '雲端共用紀錄');
+                subscribePublicRecords();
+            } catch (err) {
+                console.error('Firebase 初始化失敗，切換為本機備援:', err);
+                usingCloud = false;
+                historyRecords = loadLocalBackup();
+                updateSyncStatus('error', '離線備援');
+                renderHistory();
+                showToast('雲端暫時無法連線，已自動切換為本機備援', 'warning');
+            }
+        }
+
+        function subscribePublicRecords() {
+            if (!db || !currentUser) return;
+            const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'attendance_records');
+            onSnapshot(colRef, (snapshot) => {
+                const list = [];
+                snapshot.forEach(docSnap => {
+                    list.push({ id: docSnap.id, ...docSnap.data() });
+                });
+                list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+                historyRecords = list;
+                saveLocalBackup(list);
+                updateMonthFilterOptions();
+                renderHistory();
+            }, (error) => {
+                console.error('監聽共用紀錄失敗:', error);
+                updateSyncStatus('error', '讀取異常');
+                showToast('讀取雲端紀錄失敗', 'error');
+            });
+        }
+
+        // 儲存當日紀錄
+        els.saveRecordBtn.addEventListener('click', async () => {
+            const dateStr = els.recordDate.value;
+            if (!dateStr) {
+                showToast('請先選擇日期', 'error');
+                return;
+            }
+            const c = getCalculation();
+            if (!c.isAllValid) {
+                showToast('必須符合上班 8 小時、休息剛好 1 小時才能儲存！', 'error');
+                return;
+            }
+
+            const record = {
+                date: dateStr,
+                t1: els.t1.value,
+                t2: els.t2.value,
+                t3: els.t3.value,
+                t4: els.t4.value,
+                t5: els.t5.value,
+                t6: '17:00',
+                break1Mins: c.break1,
+                break2Mins: c.break2,
+                totalBreakMins: c.totalBreak,
+                totalWorkMins: c.totalWork,
+                updatedAt: new Date().toISOString()
+            };
+
+            if (!usingCloud || !db || !currentUser) {
+                const idx = historyRecords.findIndex(r => r.date === dateStr);
+                if (idx >= 0) historyRecords[idx] = record;
+                else historyRecords.push(record);
+                historyRecords.sort((a, b) => b.date.localeCompare(a.date));
+                saveLocalBackup(historyRecords);
+                updateMonthFilterOptions();
+                renderHistory();
+                showToast(`已儲存 ${dateStr} 紀錄（本機備援）`, 'success');
+                return;
+            }
+
+            try {
+                els.saveRecordBtn.disabled = true;
+                const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'attendance_records', dateStr);
+                await setDoc(docRef, record);
+                showToast(`已同步儲存 ${dateStr} 至雲端！`, 'success');
+            } catch (err) {
+                console.error('儲存失敗:', err);
+                showToast('儲存失敗，請檢查網路連線', 'error');
+            } finally {
+                recalculateAndRender();
+            }
+        });
+
+        // 刪除所選日期按鈕
+        els.deleteSelectedDateBtn.addEventListener('click', () => {
+            const dateStr = els.recordDate.value;
+            if (!dateStr) return;
+            openDeleteModal(dateStr);
+        });
+
+        function openDeleteModal(dateStr) {
+            pendingDeleteDate = dateStr;
+            els.deleteModalDesc.textContent = `確定要永久刪除 ${dateStr} 的打卡紀錄嗎？`;
+            els.deleteModal.classList.remove('hidden');
+            els.deleteModal.classList.add('flex');
+        }
+
+        function closeDeleteModal() {
+            pendingDeleteDate = null;
+            els.deleteModal.classList.add('hidden');
+            els.deleteModal.classList.remove('flex');
+        }
+
+        els.cancelDeleteBtn.addEventListener('click', closeDeleteModal);
+        els.confirmDeleteBtn.addEventListener('click', async () => {
+            if (!pendingDeleteDate) return;
+            const targetDate = pendingDeleteDate;
+            closeDeleteModal();
+
+            if (!usingCloud || !db || !currentUser) {
+                historyRecords = historyRecords.filter(r => r.date !== targetDate);
+                saveLocalBackup(historyRecords);
+                updateMonthFilterOptions();
+                renderHistory();
+                showToast(`已刪除 ${targetDate} 的紀錄`, 'info');
+                return;
+            }
+
+            try {
+                const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'attendance_records', targetDate);
+                await deleteDoc(docRef);
+                showToast(`已刪除 ${targetDate} 的雲端紀錄`, 'success');
+            } catch (err) {
+                console.error('刪除失敗:', err);
+                showToast('刪除失敗，請稍後再試', 'error');
+            }
+        });
+
+        // ==========================================
+        // 8. 月份篩選、紀錄渲染與分享工具
+        // ==========================================
+        function updateMonthFilterOptions() {
+            const currentVal = els.monthFilter.value || 'ALL';
+            const months = [...new Set(historyRecords.map(r => (r.date || '').slice(0, 7)).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+            els.monthFilter.innerHTML = `<option value="ALL">全部月份</option>` +
+                months.map(m => `<option value="${m}">${m}</option>`).join('');
+            if (months.includes(currentVal) || currentVal === 'ALL') {
+                els.monthFilter.value = currentVal;
+            }
+        }
+
+        function getFilteredRecords() {
+            const selectedMonth = els.monthFilter.value;
+            if (!selectedMonth || selectedMonth === 'ALL') return historyRecords;
+            return historyRecords.filter(r => (r.date || '').startsWith(selectedMonth));
+        }
+
+        els.monthFilter.addEventListener('change', renderHistory);
+
+        function renderHistory() {
+            const list = getFilteredRecords();
+            els.recordCountBadge.textContent = `${list.length} 筆`;
+
+            if (list.length === 0) {
+                els.emptyHistory.classList.remove('hidden');
+                els.historyList.innerHTML = '';
+                return;
+            }
+
+            els.emptyHistory.classList.add('hidden');
+            const isEditMode = currentMode === 'edit';
+
+            els.historyList.innerHTML = list.map(r => `
+                <article class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-base font-bold text-slate-900 tabular-nums">${r.date}</span>
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                            ✓ 工時 8h・休 1h
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 text-xs bg-slate-50 rounded-xl p-2.5 tabular-nums">
+                        <div>
+                            <span class="text-slate-400 block text-[10px]">第一次上班</span>
+                            <span class="font-bold text-sky-700 text-sm">${r.t1}</span>
+                        </div>
+                        <div>
+                            <span class="text-slate-400 block text-[10px]">第一次休息</span>
+                            <span class="font-bold text-amber-600 text-sm">${r.t2}</span>
+                        </div>
+                        <div>
+                            <span class="text-slate-400 block text-[10px]">第二次上班</span>
+                            <span class="font-bold text-sky-700 text-sm">${r.t3}</span>
+                        </div>
+                        <div>
+                            <span class="text-slate-400 block text-[10px]">第二次休息</span>
+                            <span class="font-bold text-amber-600 text-sm">${r.t4}</span>
+                        </div>
+                        <div>
+                            <span class="text-slate-400 block text-[10px]">第三次上班</span>
+                            <span class="font-bold text-sky-700 text-sm">${r.t5}</span>
+                        </div>
+                        <div>
+                            <span class="text-slate-400 block text-[10px]">第三次下班</span>
+                            <span class="font-bold text-slate-600 text-sm">${r.t6 || '17:00'}</span>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between text-xs text-slate-500 pt-0.5">
+                        <span>休息：一休 ${r.break1Mins} 分・吃飯 ${r.break2Mins} 分（共 60 分）</span>
+                    </div>
+
+                    ${isEditMode ? `
+                        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                            <button data-action="load" data-date="${r.date}" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 transition">載入編輯</button>
+                            <button data-action="delete" data-date="${r.date}" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 transition">刪除</button>
+                        </div>
+                    ` : ''}
+                </article>
+            `).join('');
+        }
+
+        // 紀錄操作：載入編輯／刪除
+        els.historyList.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-action]');
+            if (!btn) return;
+            const action = btn.dataset.action;
+            const dateStr = btn.dataset.date;
+            const record = historyRecords.find(r => r.date === dateStr);
+            if (!record) return;
+
+            if (action === 'load') {
+                els.recordDate.value = record.date;
+                els.t1.value = record.t1;
+                els.t2.value = record.t2;
+                els.t3.value = record.t3;
+                els.t4.value = record.t4;
+                els.t5.value = record.t5;
+                lastValidTimes = {
+                    t1: record.t1, t2: record.t2, t3: record.t3,
+                    t4: record.t4, t5: record.t5, t6: '17:00'
+                };
+                clearFieldErrors();
+                updateInputBounds();
+                recalculateAndRender();
+                setMode('edit');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                showToast(`已載入 ${record.date} 紀錄`, 'info');
+            } else if (action === 'delete') {
+                openDeleteModal(dateStr);
+            }
+        });
+
+        // 分享 1：複製純文字紀錄（方便貼到 LINE）
+        els.copyTextBtn.addEventListener('click', () => {
+            const list = getFilteredRecords();
+            if (list.length === 0) {
+                showToast('目前沒有可複製的紀錄', 'warning');
+                return;
+            }
+            const monthLabel = els.monthFilter.value === 'ALL' ? '全部月份' : els.monthFilter.value;
+            const lines = [
+                `【每日打卡紀錄 - ${monthLabel}】`,
+                ...list.map(r =>
+                    `${r.date}｜一上${r.t1} / 一休${r.t2} / 二上${r.t3} / 二休${r.t4} / 三上${r.t5} / 三下${r.t6 || '17:00'}（工時8h・休1h）`
+                )
+            ];
+            const ok = copyTextFallback(lines.join('\n'));
+            showToast(ok ? '已複製純文字紀錄，可直接貼到 LINE！' : '複製失敗，請手動選取', ok ? 'success' : 'error');
+        });
+
+        // 分享 2：複製檢視模式連結 (?mode=view)
+        els.copyLinkBtn.addEventListener('click', () => {
+            try {
+                const url = new URL(window.location.href);
+                url.searchParams.set('mode', 'view');
+                const ok = copyTextFallback(url.toString());
+                showToast(ok ? '已複製唯讀檢視連結！' : '複製失敗', ok ? 'success' : 'error');
+            } catch {
+                showToast('目前環境無法產生分享連結', 'warning');
+            }
+        });
+
+        // 分享 3：匯出 CSV（UTF-8 BOM）
+        els.exportCsvBtn.addEventListener('click', () => {
+            const list = getFilteredRecords();
+            if (list.length === 0) {
+                showToast('目前沒有可匯出的紀錄', 'warning');
+                return;
+            }
+            const headers = ['日期', '第一次上班', '第一次休息', '第二次上班', '第二次休息(吃飯)', '第三次上班', '第三次下班', '一休(分)', '吃飯(分)', '總上班時間', '總休息時間'];
+            const rows = list.map(r => [
+                r.date, r.t1, r.t2, r.t3, r.t4, r.t5, r.t6 || '17:00',
+                r.break1Mins, r.break2Mins, '8 小時 0 分', '1 小時 0 分'
+            ]);
+            const csv = '\uFEFF' + [headers, ...rows].map(row => row.join(',')).join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `每日打卡紀錄_${els.monthFilter.value}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('已匯出 CSV 報表！', 'success');
+        });
+
+        // ==========================================
+        // 9. 初始化啟動
+        // ==========================================
+        els.recordDate.value = getTodayStr();
+        const params = new URLSearchParams(window.location.search);
+        const initialMode = params.get('mode') === 'view' ? 'view' : 'edit';
+        setMode(initialMode);
+        updateInputBounds();
+        recalculateAndRender();
+        initFirebase();
+    </script>
+</body>
+</html>
